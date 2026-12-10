@@ -7,8 +7,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_PORT,
+  DEFAULT_RATE_LIMIT_MAX,
+  DEFAULT_RATE_LIMIT_WINDOW_MS,
+  GEMINI_TIMEOUT_MS
+} from './constants.js';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
 const SAFE_MODEL_RE = /^[A-Za-z0-9._-]+$/;
 
 /**
@@ -25,8 +31,7 @@ export function loadDotEnvIfPresent(envPath = path.resolve(process.cwd(), '.env'
     const eqIdx = line.indexOf('=');
     if (eqIdx <= 0) continue;
     const key = line.slice(0, eqIdx).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    if (Object.hasOwn(process.env, key)) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(process.env, key)) continue;
 
     let value = line.slice(eqIdx + 1).trim();
     if (
@@ -58,7 +63,7 @@ function parsePositiveInt(rawValue, fallback) {
  */
 function parseGeminiModel(rawModel) {
   const trimmed = (rawModel || '').trim();
-  return SAFE_MODEL_RE.test(trimmed) ? trimmed : DEFAULT_MODEL;
+  return SAFE_MODEL_RE.test(trimmed) ? trimmed : DEFAULT_GEMINI_MODEL;
 }
 
 /**
@@ -69,17 +74,22 @@ function parseGeminiModel(rawModel) {
  *   nodeEnv: string,
  *   geminiApiKey: string,
  *   geminiModel: string,
+ *   geminiTimeoutMs: number,
  *   rateLimitWindowMs: number,
  *   rateLimitMax: number
  * }} Configuration object.
  */
 export function loadConfig(env = process.env) {
   return {
-    port: parsePositiveInt(env.PORT, 3000),
+    port: parsePositiveInt(env.PORT, DEFAULT_PORT),
     nodeEnv: env.NODE_ENV || 'development',
     geminiApiKey: (env.GEMINI_API_KEY || '').trim(),
     geminiModel: parseGeminiModel(env.GEMINI_MODEL),
-    rateLimitWindowMs: parsePositiveInt(env.RATE_LIMIT_WINDOW_MS, 60_000),
-    rateLimitMax: parsePositiveInt(env.RATE_LIMIT_MAX, 120)
+    geminiTimeoutMs: parsePositiveInt(env.GEMINI_TIMEOUT_MS, GEMINI_TIMEOUT_MS),
+    rateLimitWindowMs: parsePositiveInt(
+      env.RATE_LIMIT_WINDOW_MS,
+      DEFAULT_RATE_LIMIT_WINDOW_MS
+    ),
+    rateLimitMax: parsePositiveInt(env.RATE_LIMIT_MAX, DEFAULT_RATE_LIMIT_MAX)
   };
 }

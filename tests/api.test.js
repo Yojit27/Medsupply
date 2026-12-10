@@ -208,9 +208,7 @@ describe('MedSupply HTTP API', () => {
     const txRes = await request(app).get('/api/transfers');
     const transfer = txRes.body.transfers[0];
 
-    const rejectRes = await request(app)
-      .post(`/api/transfers/${transfer.id}/reject`)
-      .send({});
+    const rejectRes = await request(app).post(`/api/transfers/${transfer.id}/reject`).send({});
     assert.equal(rejectRes.status, 200);
     assert.equal(rejectRes.body.status, 'rejected');
     assert.equal(
@@ -219,9 +217,7 @@ describe('MedSupply HTTP API', () => {
       'Rejected transfer should be removed from active recommendations'
     );
 
-    const dupRes = await request(app)
-      .post(`/api/transfers/${transfer.id}/approve`)
-      .send({});
+    const dupRes = await request(app).post(`/api/transfers/${transfer.id}/approve`).send({});
     assert.equal(dupRes.status, 409);
     assert.equal('stack' in dupRes.body, false);
 
@@ -240,5 +236,50 @@ describe('MedSupply HTTP API', () => {
       .send('{"type":');
     assert.equal(badJson.status, 400);
     assert.equal('stack' in badJson.body, false);
+  });
+
+  it('ensures every Why? explanation names the affected facility, cause, and suggested action', async () => {
+    const app = createTestApp();
+    const predRes = await request(app).get('/api/predictions').expect(200);
+    const txRes = await request(app).get('/api/transfers').expect(200);
+
+    const checks = [
+      {
+        type: 'transfer',
+        id: txRes.body.transfers[0].id,
+        facility: txRes.body.transfers[0].toFacilityName
+      },
+      {
+        type: 'procurement',
+        id: predRes.body.procurement[0].id,
+        facility: predRes.body.procurement[0].facilityName
+      },
+      {
+        type: 'forecast',
+        id: predRes.body.forecasts[0].id,
+        facility: predRes.body.forecasts[0].facilityName
+      },
+      {
+        type: 'expiry',
+        id: predRes.body.expiryActions[0].id,
+        facility: predRes.body.expiryActions[0].facilityName
+      }
+    ];
+
+    for (const item of checks) {
+      const res = await request(app)
+        .post('/api/explain')
+        .send({ type: item.type, id: item.id })
+        .expect(200);
+      assert.ok(
+        res.body.explanation.includes(item.facility),
+        `Missing facility in ${item.type}`
+      );
+      assert.ok(res.body.explanation.includes('Cause:'), `Missing cause in ${item.type}`);
+      assert.ok(
+        res.body.explanation.includes('Suggested action:'),
+        `Missing action in ${item.type}`
+      );
+    }
   });
 });

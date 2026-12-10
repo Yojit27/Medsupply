@@ -3,6 +3,13 @@
  * @module engine/forecast
  */
 
+import {
+  TREND_LOOKBACK_DAYS,
+  TREND_PROJECTION_DAYS,
+  TREND_WINDOW_DAYS,
+  WMA_WINDOW_DAYS
+} from '../constants.js';
+
 /**
  * Compute a linearly weighted moving average over a series of daily values.
  * More recent observations receive higher weights (1, 2, ..., n).
@@ -52,8 +59,19 @@ export function computeLinearTrend(values) {
 }
 
 /**
- * Forecast daily consumption rate using a 30-day weighted moving average
- * adjusted by a 21-day linear trend (projected 3.5 days forward, damped).
+ * Compute simple arithmetic mean of non-negative numeric values.
+ * @param {number[]} values - Numeric array.
+ * @returns {number} Mean value.
+ */
+function meanPositive(values) {
+  if (values.length === 0) return 0;
+  const total = values.reduce((sum, v) => sum + Math.max(0, v), 0);
+  return total / values.length;
+}
+
+/**
+ * Forecast daily consumption rate using a weighted moving average
+ * adjusted by a recent linear trend.
  * @param {number[]} history - Up to 90 days of daily consumption (oldest first).
  * @returns {{
  *   wma: number,
@@ -65,33 +83,21 @@ export function computeLinearTrend(values) {
  */
 export function forecastDailyDemand(history) {
   if (!Array.isArray(history) || history.length === 0) {
-    return {
-      wma: 0,
-      trendPerDay: 0,
-      dailyDemand: 0,
-      recentAvg7d: 0,
-      priorAvg7d: 0
-    };
+    return { wma: 0, trendPerDay: 0, dailyDemand: 0, recentAvg7d: 0, priorAvg7d: 0 };
   }
 
-  const recent30 = history.slice(-30);
-  const recent21 = history.slice(-21);
-  const wma = computeWeightedMovingAverage(recent30);
-  const trendPerDay = computeLinearTrend(recent21);
-
-  const last7 = history.slice(-7);
-  const prev7 = history.slice(-14, -7);
-  const avg = (arr) =>
-    arr.length > 0 ? arr.reduce((sum, v) => sum + Math.max(0, v), 0) / arr.length : 0;
-
-  const projected = Math.max(0, wma + trendPerDay * 3.5);
+  const wma = computeWeightedMovingAverage(history.slice(-WMA_WINDOW_DAYS));
+  const trendPerDay = computeLinearTrend(history.slice(-TREND_WINDOW_DAYS));
+  const last7 = history.slice(-TREND_LOOKBACK_DAYS);
+  const prev7 = history.slice(-TREND_LOOKBACK_DAYS * 2, -TREND_LOOKBACK_DAYS);
+  const projected = Math.max(0, wma + trendPerDay * TREND_PROJECTION_DAYS);
 
   return {
     wma: Number(wma.toFixed(3)),
     trendPerDay: Number(trendPerDay.toFixed(4)),
     dailyDemand: Number(projected.toFixed(2)),
-    recentAvg7d: Number(avg(last7).toFixed(2)),
-    priorAvg7d: Number(avg(prev7).toFixed(2))
+    recentAvg7d: Number(meanPositive(last7).toFixed(2)),
+    priorAvg7d: Number(meanPositive(prev7).toFixed(2))
   };
 }
 

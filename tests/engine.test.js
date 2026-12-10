@@ -34,9 +34,7 @@ describe('MedSupply pure engine', () => {
 
     const medXTransfer = result.transfers.find(
       (t) =>
-        t.medicineId === 'med-x' &&
-        t.fromFacilityId === 'fac-b' &&
-        t.toFacilityId === 'fac-a'
+        t.medicineId === 'med-x' && t.fromFacilityId === 'fac-b' && t.toFacilityId === 'fac-a'
     );
     assert.ok(medXTransfer, 'Expected Medicine X transfer from Facility B to Facility A');
     assert.ok(
@@ -47,7 +45,11 @@ describe('MedSupply pure engine', () => {
       medXTransfer.metrics.donorRemainingStock >= medXTransfer.metrics.donorSafetyStock,
       'Donor must keep safety stock'
     );
-    assert.equal(medXTransfer.batches[0].batchId, 'BAT-B-MX-01', 'FEFO picks earliest expiring batch');
+    assert.equal(
+      medXTransfer.batches[0].batchId,
+      'BAT-B-MX-01',
+      'FEFO picks earliest expiring batch'
+    );
   });
 
   it('handles zero stock cleanly and triggers critical procurement', () => {
@@ -228,7 +230,7 @@ describe('MedSupply pure engine', () => {
       },
       consumptionHistory: {
         'fac-a': { 'med-1': Array(30).fill(2) }, // 6 units => 3 days > 2d transit
-        'fac-b': { 'med-1': Array(30).fill(1) }  // safety stock = 7
+        'fac-b': { 'med-1': Array(30).fill(1) } // safety stock = 7
       },
       batches: [
         {
@@ -256,12 +258,40 @@ describe('MedSupply pure engine', () => {
     const seed = createSeedData(FIXED_NOW);
     const result = evaluateSupplyNetwork(seed, FIXED_NOW);
 
-    // Facility A Medicine X needs 1.26 * (5 + 14) = 24 vials; has 5 + 13 inbound transfer = 18 => net gap 6
     const facAMedXProc = result.procurement.find(
       (p) => p.facilityId === 'fac-a' && p.medicineId === 'med-x'
     );
     assert.ok(facAMedXProc, 'Expected Facility A Medicine X procurement gap');
     assert.equal(facAMedXProc.metrics.inboundTransferUnits, 13);
-    assert.equal(facAMedXProc.orderQuantity, facAMedXProc.metrics.requiredForHorizon - (5 + 13));
+    assert.equal(
+      facAMedXProc.orderQuantity,
+      facAMedXProc.metrics.requiredForHorizon - (5 + 13)
+    );
+  });
+
+  it('enforces route transport capacity limits, flags batch expiry actions, and covers all 3 facilities', () => {
+    const seed = createSeedData(FIXED_NOW);
+    seed.routeLimits['fac-b']['fac-a'].capacityUnits = 8;
+    const capped = evaluateSupplyNetwork(seed, FIXED_NOW);
+    const cappedMedX = capped.transfers.find(
+      (t) =>
+        t.medicineId === 'med-x' && t.fromFacilityId === 'fac-b' && t.toFacilityId === 'fac-a'
+    );
+    assert.equal(cappedMedX.quantity, 8);
+    assert.equal(cappedMedX.transport.capacityUnits, 8);
+    assert.equal(cappedMedX.transport.utilizationPct, 100);
+
+    const normal = evaluateSupplyNetwork(createSeedData(FIXED_NOW), FIXED_NOW);
+    assert.ok(normal.expiryActions.some((a) => a.actionKey === 'quarantine-dispose'));
+    assert.ok(normal.expiryActions.some((a) => a.actionKey === 'transfer'));
+
+    const facilityIdsInRecs = new Set([
+      ...normal.transfers.flatMap((t) => [t.fromFacilityId, t.toFacilityId]),
+      ...normal.procurement.map((p) => p.facilityId),
+      ...normal.expiryActions.map((e) => e.facilityId)
+    ]);
+    assert.equal(facilityIdsInRecs.has('fac-a'), true);
+    assert.equal(facilityIdsInRecs.has('fac-b'), true);
+    assert.equal(facilityIdsInRecs.has('fac-c'), true);
   });
 });

@@ -1,5 +1,7 @@
 /**
  * Main client controller: hash navigation, event delegation, Why? dialog, and Reset.
+ * Never blocks initial page render on Gemini; /api/explain is fetched asynchronously
+ * only when the user opens a "Why?" explanation panel.
  * @module public/js/main
  */
 
@@ -9,23 +11,23 @@ import {
   fetchExplanation,
   rejectTransfer,
   resetSimulation
-} from './api.js';
-import { escapeHtml } from './charts.js';
-import {
-  renderDashboardView,
-  renderInventoryView,
-  renderPredictionsView,
-  renderProcurementView,
-  renderRedistributionView
-} from './views.js';
+} from './api.js?v=20261210-1';
+import { escapeHtml } from './charts.js?v=20261210-1';
+import { renderDashboardView } from './views/dashboardView.js?v=20261210-1';
+import { renderExpiryView } from './views/expiryView.js?v=20261210-1';
+import { renderInventoryView } from './views/inventoryView.js?v=20261210-1';
+import { renderPredictionsView } from './views/predictionsView.js?v=20261210-1';
+import { renderProcurementView } from './views/procurementView.js?v=20261210-1';
+import { renderRedistributionView } from './views/redistributionView.js?v=20261210-1';
 
-const VALID_ROUTES = new Set([
-  'dashboard',
-  'inventory',
-  'predictions',
-  'redistribution',
-  'procurement'
-]);
+const ROUTE_RENDERERS = {
+  dashboard: { title: 'Dashboard', render: renderDashboardView },
+  inventory: { title: 'Inventory', render: renderInventoryView },
+  expiry: { title: 'Expiry Actions', render: renderExpiryView },
+  predictions: { title: 'Predictions', render: renderPredictionsView },
+  redistribution: { title: 'Redistribution', render: renderRedistributionView },
+  procurement: { title: 'Procurement', render: renderProcurementView }
+};
 
 const appState = {
   route: 'dashboard',
@@ -49,67 +51,48 @@ const whyEvidenceGrid = document.getElementById('why-evidence-grid');
 
 let lastFocusedTrigger = null;
 
-/**
- * Show an accessible status notification banner.
- * @param {string} message - Message text.
- * @param {boolean} [isError=false] - Whether this is an error notice.
- */
 function showStatus(message, isError = false) {
   statusBanner.textContent = message;
   statusBanner.classList.toggle('visible', Boolean(message));
   statusBanner.classList.toggle('error', isError);
 }
 
-/**
- * Parse route name from location hash.
- * @returns {string} Active route key.
- */
 function parseRouteFromHash() {
   const raw = window.location.hash.replace(/^#/, '').toLowerCase();
-  return VALID_ROUTES.has(raw) ? raw : 'dashboard';
+  return Object.hasOwn(ROUTE_RENDERERS, raw) ? raw : 'dashboard';
 }
 
-const ROUTE_TITLES = {
-  dashboard: 'Dashboard',
-  inventory: 'Inventory',
-  predictions: 'Predictions',
-  redistribution: 'Redistribution',
-  procurement: 'Procurement'
-};
-
-/**
- * Synchronize sidebar active styles, aria-current attributes, and document title.
- * @param {string} route - Active route.
- */
 function updateSidebarNav(route) {
-  document.title = `MedSupply — ${ROUTE_TITLES[route] || 'Dashboard'}`;
-  const links = document.querySelectorAll('.nav-link[data-route]');
-  for (const link of links) {
+  const entry = ROUTE_RENDERERS[route] || ROUTE_RENDERERS.dashboard;
+  document.title = `MedSupply — ${entry.title}`;
+  for (const link of document.querySelectorAll('.nav-link[data-route]')) {
     const isActive = link.dataset.route === route;
     link.classList.toggle('active', isActive);
-    if (isActive) {
-      link.setAttribute('aria-current', 'page');
-    } else {
-      link.removeAttribute('aria-current');
-    }
+    if (isActive) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
 }
 
-/**
- * Apply updated evaluation data from a transfer decision without extra GET round trips.
- * @param {object} res - Response payload from /approve or /reject.
- */
+function renderCurrentView() {
+  if (!appState.inventoryData || !appState.predictionsData || !appState.transfersData) return;
+  updateSidebarNav(appState.route);
+  const entry = ROUTE_RENDERERS[appState.route] || ROUTE_RENDERERS.dashboard;
+  viewRoot.innerHTML = entry.render(appState);
+}
+
 function applyDecisionUpdate(res) {
   appState.inventoryData = {
     ...appState.inventoryData,
     kpis: res.kpis,
-    inventory: res.inventory
+    inventory: res.inventory,
+    expiryActions: res.expiryActions
   };
   appState.predictionsData = {
     ...appState.predictionsData,
     kpis: res.kpis,
     forecasts: res.forecasts,
-    procurement: res.procurement
+    procurement: res.procurement,
+    expiryActions: res.expiryActions
   };
   appState.transfersData = {
     ...appState.transfersData,
@@ -119,39 +102,6 @@ function applyDecisionUpdate(res) {
   renderCurrentView();
 }
 
-/**
- * Render the active page into `#view-root`.
- */
-function renderCurrentView() {
-  if (!appState.inventoryData || !appState.predictionsData || !appState.transfersData) {
-    return;
-  }
-
-  updateSidebarNav(appState.route);
-
-  switch (appState.route) {
-    case 'inventory':
-      viewRoot.innerHTML = renderInventoryView(appState);
-      break;
-    case 'predictions':
-      viewRoot.innerHTML = renderPredictionsView(appState);
-      break;
-    case 'redistribution':
-      viewRoot.innerHTML = renderRedistributionView(appState);
-      break;
-    case 'procurement':
-      viewRoot.innerHTML = renderProcurementView(appState);
-      break;
-    case 'dashboard':
-    default:
-      viewRoot.innerHTML = renderDashboardView(appState);
-      break;
-  }
-}
-
-/**
- * Refresh all supply state from the API and re-render.
- */
 async function loadAndRender() {
   try {
     const data = await fetchAllSupplyData();
@@ -164,12 +114,6 @@ async function loadAndRender() {
   }
 }
 
-/**
- * Open the accessible "Why?" dialog for a recommendation.
- * @param {'transfer' | 'procurement' | 'forecast' | 'expiry'} type - Recommendation type.
- * @param {string} id - Recommendation ID.
- * @param {HTMLElement | null} triggerEl - Element to restore focus to on close.
- */
 async function openWhyModal(type, id, triggerEl) {
   lastFocusedTrigger = triggerEl;
   whyTitleEl.textContent = 'Loading explanation...';
@@ -177,10 +121,7 @@ async function openWhyModal(type, id, triggerEl) {
   whySourceBadge.className = 'badge badge-info';
   whyExplanationText.textContent = 'Gathering engine metrics and generating explanation...';
   whyEvidenceGrid.innerHTML = '';
-
-  if (typeof whyDialog.showModal === 'function') {
-    whyDialog.showModal();
-  }
+  if (typeof whyDialog.showModal === 'function') whyDialog.showModal();
 
   try {
     const result = await fetchExplanation(type, id);
@@ -190,14 +131,10 @@ async function openWhyModal(type, id, triggerEl) {
       result.source === 'gemini' ? 'AI Rephrased (Gemini)' : 'Engine Template';
     whySourceBadge.className =
       result.source === 'gemini' ? 'badge badge-healthy' : 'badge badge-info';
-
     whyEvidenceGrid.innerHTML = result.evidence
       .map(
-        (ev) => `
-        <div class="evidence-item">
-          <dt>${escapeHtml(ev.label)}</dt>
-          <dd>${escapeHtml(ev.value)}</dd>
-        </div>`
+        (ev) =>
+          `<div class="evidence-item"><dt>${escapeHtml(ev.label)}</dt><dd>${escapeHtml(ev.value)}</dd></div>`
       )
       .join('');
   } catch (err) {
@@ -209,15 +146,26 @@ async function openWhyModal(type, id, triggerEl) {
 }
 
 function closeWhyModal() {
-  if (whyDialog.open) {
-    whyDialog.close();
-  }
-  if (lastFocusedTrigger && typeof lastFocusedTrigger.focus === 'function') {
-    lastFocusedTrigger.focus();
+  if (whyDialog.open) whyDialog.close();
+  if (lastFocusedTrigger?.focus) lastFocusedTrigger.focus();
+}
+
+async function handleTransferAction(btn, action) {
+  btn.disabled = true;
+  try {
+    const fn = action === 'approve-transfer' ? approveTransfer : rejectTransfer;
+    const res = await fn(btn.dataset.transferId);
+    applyDecisionUpdate(res);
+    const verb = action === 'approve-transfer' ? 'Approved' : 'Rejected';
+    showStatus(
+      `${verb} transfer of ${res.transfer.quantity} ${res.transfer.unit} of ${res.transfer.medicineName}. Stock and forecasts updated.`
+    );
+  } catch (err) {
+    showStatus(err.message || 'Transfer action failed.', true);
+    btn.disabled = false;
   }
 }
 
-// Event listeners
 window.addEventListener('hashchange', () => {
   appState.route = parseRouteFromHash();
   renderCurrentView();
@@ -240,55 +188,21 @@ resetBtn.addEventListener('click', async () => {
 
 whyCloseBtn.addEventListener('click', closeWhyModal);
 whyDialog.addEventListener('cancel', () => {
-  if (lastFocusedTrigger && typeof lastFocusedTrigger.focus === 'function') {
-    lastFocusedTrigger.focus();
-  }
+  if (lastFocusedTrigger?.focus) lastFocusedTrigger.focus();
 });
 
 viewRoot.addEventListener('click', async (event) => {
   const btn = event.target.closest('[data-action]');
   if (!btn) return;
-
   const action = btn.dataset.action;
 
   if (action === 'toggle-chart-table') {
     appState.forecastChartAsTable = !appState.forecastChartAsTable;
     renderCurrentView();
-    return;
-  }
-
-  if (action === 'explain') {
+  } else if (action === 'explain') {
     await openWhyModal(btn.dataset.explainType, btn.dataset.explainId, btn);
-    return;
-  }
-
-  if (action === 'approve-transfer') {
-    btn.disabled = true;
-    try {
-      const res = await approveTransfer(btn.dataset.transferId);
-      applyDecisionUpdate(res);
-      showStatus(
-        `Approved transfer of ${res.transfer.quantity} ${res.transfer.unit} of ${res.transfer.medicineName} to ${res.transfer.toFacilityName}. Stock and forecasts updated.`
-      );
-    } catch (err) {
-      showStatus(err.message || 'Failed to approve transfer.', true);
-      btn.disabled = false;
-    }
-    return;
-  }
-
-  if (action === 'reject-transfer') {
-    btn.disabled = true;
-    try {
-      const res = await rejectTransfer(btn.dataset.transferId);
-      applyDecisionUpdate(res);
-      showStatus(
-        `Rejected transfer ${res.transfer.id}. Recommendations updated.`
-      );
-    } catch (err) {
-      showStatus(err.message || 'Failed to reject transfer.', true);
-      btn.disabled = false;
-    }
+  } else if (action === 'approve-transfer' || action === 'reject-transfer') {
+    await handleTransferAction(btn, action);
   }
 });
 
@@ -303,6 +217,5 @@ viewRoot.addEventListener('change', (event) => {
   }
 });
 
-// Boot
 appState.route = parseRouteFromHash();
 loadAndRender();

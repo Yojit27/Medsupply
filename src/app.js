@@ -1,14 +1,16 @@
 /**
  * Express application factory for MedSupply.
- * Configures security headers (Helmet + strict CSP), body size limits,
- * rate limiting, static frontend serving, API routes, and safe error handling.
+ * Configures gzip compression, Helmet strict CSP, 20kb JSON limit,
+ * rate limiting, versioned static asset caching, API routes, and safe errors.
  * @module app
  */
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
+import { EXPLAIN_RATE_LIMIT_MAX, JSON_BODY_LIMIT, STATIC_ASSET_MAX_AGE } from './constants.js';
 import { loadConfig } from './config.js';
 import { createSupplyStore } from './store/supplyStore.js';
 import { createApiRateLimiter } from './middleware/rateLimiter.js';
@@ -21,14 +23,51 @@ const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
 
 /**
+ * Configure Helmet with strict CSP (zero 'unsafe-inline').
+ * @returns {import('express').RequestHandler} Helmet middleware.
+ */
+function createSecurityMiddleware() {
+  return helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: null
+      }
+    }
+  });
+}
+
+/**
+ * Configure static file middleware with ETag and long-lived immutable caching
+ * for versioned JS/CSS assets, while keeping index.html revalidated.
+ * @returns {import('express').RequestHandler} Static middleware.
+ */
+function createStaticMiddleware() {
+  return express.static(PUBLIC_DIR, {
+    etag: true,
+    maxAge: STATIC_ASSET_MAX_AGE,
+    immutable: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    }
+  });
+}
+
+/**
  * Create a configured Express application instance.
- * @param {{
- *   config?: object,
- *   store?: object,
- *   fetchImpl?: typeof fetch,
- *   rateLimitMax?: number,
- *   rateLimitWindowMs?: number
- * }} [options] - Optional overrides for testing.
+ * @param {object} [options] - Optional overrides for testing.
  * @returns {import('express').Express} Express app.
  */
 export function createApp(options = {}) {
@@ -38,60 +77,40 @@ export function createApp(options = {}) {
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use(createSecurityMiddleware());
+  app.use(compression());
 
-  // Strict Helmet + CSP: no 'unsafe-inline' for scripts or styles
+  // Lightweight readiness check with zero engine work
+  app.use(createHealthRouter());
+
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+
+  const windowMs = options.rateLimitWindowMs ?? config.rateLimitWindowMs;
+  const max = options.rateLimitMax ?? config.rateLimitMax;
   app.use(
-    helmet({
-      contentSecurityPolicy: {
-        useDefaults: true,
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
-          styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'"],
-          fontSrc: ["'self'"],
-          objectSrc: ["'none'"],
-          baseUri: ["'self'"],
-          formAction: ["'self'"],
-          frameAncestors: ["'none'"],
-          upgradeInsecureRequests: null
-        }
-      }
+    '/api/explain',
+    createApiRateLimiter({ windowMs, max: Math.min(max, EXPLAIN_RATE_LIMIT_MAX) })
+  );
+  app.use('/api', createApiRateLimiter({ windowMs, max }));
+  app.use(
+    '/api',
+    createApiRouter({
+      store,
+      config,
+      fetchImpl: options.fetchImpl,
+      explainCache: options.explainCache
     })
   );
 
-  // Enforce 20kb JSON body size limit
-  app.use(express.json({ limit: '20kb' }));
-
-  // Health route (unthrottled for Render readiness probes)
-  app.use(createHealthRouter());
-
-  // Rate limit API endpoints (stricter cap on AI explain endpoint)
-  const windowMs = options.rateLimitWindowMs ?? config.rateLimitWindowMs;
-  const max = options.rateLimitMax ?? config.rateLimitMax;
-  const apiLimiter = createApiRateLimiter({ windowMs, max });
-  const explainLimiter = createApiRateLimiter({
-    windowMs,
-    max: Math.min(max, 30)
-  });
-
-  app.use('/api/explain', explainLimiter);
-  app.use('/api', apiLimiter);
-  app.use('/api', createApiRouter({ store, config, fetchImpl: options.fetchImpl }));
-
-  // Serve static frontend files
-  app.use(express.static(PUBLIC_DIR));
-
-  // API 404, SPA fallback for browser GET navigation, and JSON 404 for unknown non-GET routes
+  app.use(createStaticMiddleware());
   app.use(notFoundHandler);
   app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });
-
   app.use(errorHandler);
 
   return app;
