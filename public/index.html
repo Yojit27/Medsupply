@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedSupply — AI Medicine Supply Intelligence</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="36" height="36" focusable="false">
+            <rect x="13" y="4" width="10" height="28" rx="3" class="brand-cross-primary" />
+            <rect x="4" y="13" width="28" height="10" rx="3" class="brand-cross-accent" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-eyebrow">Project</span>
+          <span class="brand-title">MedSupply</span>
+          <span class="brand-tagline">Predict · Plan · Prevent</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Workspace sections">
+        <ul class="nav-list">
+          <li>
+            <a href="#dashboard" class="nav-link active" data-route="dashboard" aria-current="page">
+              <span class="nav-icon" aria-hidden="true">⌂</span>
+              <span>Dashboard</span>
+            </a>
+          </li>
+          <li>
+            <a href="#inventory" class="nav-link" data-route="inventory">
+              <span class="nav-icon" aria-hidden="true">▤</span>
+              <span>Inventory</span>
+            </a>
+          </li>
+          <li>
+            <a href="#predictions" class="nav-link" data-route="predictions">
+              <span class="nav-icon" aria-hidden="true">∿</span>
+              <span>Predictions</span>
+            </a>
+          </li>
+          <li>
+            <a href="#redistribution" class="nav-link" data-route="redistribution">
+              <span class="nav-icon" aria-hidden="true">⇄</span>
+              <span>Redistribution</span>
+            </a>
+          </li>
+          <li>
+            <a href="#procurement" class="nav-link" data-route="procurement">
+              <span class="nav-icon" aria-hidden="true">⊞</span>
+              <span>Procurement</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="sidebar-footer">
+        <p class="sidebar-motto">Smarter Supply.<br>Healthier Tomorrow.</p>
+        <svg class="pulse-line" viewBox="0 0 180 28" aria-hidden="true" focusable="false">
+          <path d="M2 16 L46 16 L58 6 L68 24 L78 10 L86 18 L94 16 L178 16" fill="none" stroke="currentColor" stroke-width="2" />
+        </svg>
+        <p class="sim-disclaimer">All facility &amp; stock data is simulated.</p>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-copy">
+          <h1>The Last-Mile <span class="text-accent">Healthcare Intelligence</span></h1>
+          <p class="topbar-subtitle">
+            Preventing essential medicine stockouts, minimizing expiry waste, and coordinating facility transfers.
+          </p>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="ai-pill" title="Weighted moving average, FEFO expiry simulation, and optional Gemini explanation">
+            <span class="ai-badge-tag">AI</span>
+            <span>Supply Chain Intelligence</span>
+          </div>
+          <button type="button" id="reset-btn" class="btn btn-secondary">
+            Reset Simulation
+          </button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite"></div>
+
+      <main id="main-content" class="main-content" tabindex="-1">
+        <div id="view-root" class="view-root">
+          <p class="loading-state">Loading supply intelligence...</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="why-dialog" class="why-dialog" aria-labelledby="why-dialog-title">
+    <div class="dialog-header">
+      <div>
+        <span id="why-source-badge" class="badge badge-info">Engine Template</span>
+        <h2 id="why-dialog-title" class="dialog-title">Recommendation Explanation</h2>
+      </div>
+      <button type="button" id="why-close-btn" class="btn btn-ghost" aria-label="Close explanation dialog">
+        Close
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p id="why-explanation-text" class="why-explanation-text"></p>
+      <h3 class="dialog-subheading">Supporting Engine Values</h3>
+      <dl id="why-evidence-grid" class="evidence-grid"></dl>
+    </div>
+  </dialog>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
