@@ -1,5 +1,8 @@
 # MedSupply
 
+**Live demo:** https://medsupply-h648.onrender.com
+> First load may take ~1 minute on the free tier.
+
 **AI-Powered Medicine Supply Intelligence Platform**
 
 > **Simulated Data Notice:** All facility profiles, stock levels, 90-day consumption histories, batch expiry dates, inter-facility travel times, transport capacities, and supplier lead times in this application are **100% simulated** from a fixed deterministic seed (`20261210`) for demonstration and testing purposes. Do not use for clinical or real-world medical procurement decisions.
